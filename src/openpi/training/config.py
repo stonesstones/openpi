@@ -600,6 +600,45 @@ class TrainConfig:
 # Use `get_config` if you need to get a config by name in your code.
 _CONFIGS = [
     #
+    # RoboTwin official recipe, LoRA version: RoboTwin's pi0_base_aloha_robotwin_lora hyperparameters (batch 32,
+    # 30k steps, default lr / EMA) on pi05_base, with the data config of RoboTwin's pi05_aloha_full_base (joint space,
+    # delta joints, adapt_to_pi=True = the joint/gripper space pi05_base was pretrained in). Data: official RoboTwin 2.0
+    # aloha-agilex_clean_50 for Zero-WAM's 43 training tasks (scripts/convert_robotwin_official_to_lerobot.py).
+    #
+    TrainConfig(
+        name="pi05_robotwin_joint_lora",
+        model=pi0_config.Pi0Config(
+            pi05=True, paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
+        ),
+        data=LeRobotAlohaDataConfig(
+            repo_id="local/robotwin_joint_43tasks",
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform(
+                        {
+                            "images": {cam: cam for cam in robotwin_policy.CAMERAS},
+                            "state": "state",
+                            "actions": "actions",
+                            "prompt": "prompt",
+                        }
+                    )
+                ]
+            ),
+            base_config=DataConfig(prompt_from_task=True),
+            action_sequence_keys=("actions",),
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True, paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
+        ).get_freeze_filter(),
+        batch_size=32,
+        weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=30_000,
+        num_workers=8,
+        save_interval=1_000,
+        keep_period=5_000,
+        wandb_enabled=False,
+    ),
+    #
     # RoboTwin 2.0 (HumanGen robotwin_data, 43 training tasks, end-effector actions), LoRA fine-tuning of pi05_base.
     #
     TrainConfig(
@@ -618,7 +657,8 @@ _CONFIGS = [
         num_train_steps=30_000,
         batch_size=32,
         num_workers=8,
-        save_interval=5_000,
+        # Save every 1k steps so a run cut by the job time limit loses little; keep every 5k for evaluation.
+        save_interval=1_000,
         keep_period=5_000,
         freeze_filter=pi0_config.Pi0Config(
             pi05=True,
